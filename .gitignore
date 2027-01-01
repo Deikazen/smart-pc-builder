@@ -8,3 +8,11 @@ playwright-report/
 .env.*
 !.env.example
 .DS_Store
+
+# Backend Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+backend/*.db
+

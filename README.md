@@ -4,7 +4,7 @@
 
 Smart PC Builder adalah aplikasi web untuk merencanakan konfigurasi PC berdasarkan anggaran serta kompatibilitas komponen, menggunakan **Constraint Posting (CP)** sebagai metode planning tunggal. Sistem mempersempit domain kandidat melalui constraint propagation, menjelaskan penyebab eliminasi atau konflik, dan menampilkan rencana parsial perakitan yang tervalidasi.
 
-> **Status proyek:** fondasi frontend (F1), data layer (F2), halaman Home, Katalog, dan input Builder (F3), panel hasil CP dan penanganan konflik di Builder (F4), CP Visualizer dan replay (F5), serta halaman Ringkasan (F6) tersedia dan dapat dicoba dalam mode demo. Backend, integrasi, dan deployment belum tersedia. Tidak ada klaim bahwa CP Engine telah dijalankan.
+> **Status proyek:** frontend (F1–F6) tersedia dan dapat dicoba dalam mode demo. Backend FastAPI + Supabase PostgreSQL telah diimplementasikan di `backend/` dengan CP Engine C01–C13, trace event, plan graph, dan seluruh delapan rute kontrak; test backend lulus dengan SQLite sementara. Koneksi live ke Supabase, E2E frontend terhadap backend live, dan deployment belum diverifikasi.
 
 ## Daftar isi
 
@@ -117,11 +117,12 @@ PARTIAL tidak menjamin adanya solusi global. Inferred singleton tidak otomatis m
 | Quality tools | ESLint, Prettier, TypeScript |
 | Package manager | npm; commit package-lock.json |
 | Komunikasi | REST API JSON, prefix /api/v1 |
-| Backend dan database | **TBD — keputusan tim backend** |
+| Backend | FastAPI + SQLAlchemy 2 + Pydantic 2 (`backend/`) |
+| Database | Supabase PostgreSQL (driver `psycopg`); SQLite hanya untuk test/lokal |
 | Version control | Git dan GitHub |
 | Hosting | TBD; frontend static host dan backend API dapat terpisah |
 
-Tidak menggunakan Next.js untuk frontend yang disepakati. React.js tidak mewajibkan backend JavaScript. Contoh FastAPI/SQLite dalam PRD atau frontend-spec adalah usulan terdahulu, bukan keputusan stack tim. Node dipin di frontend/.nvmrc dan versi dependensi di frontend/package-lock.json.
+Tidak menggunakan Next.js untuk frontend yang disepakati. Supabase dipakai sebagai database; FastAPI tetap satu-satunya evaluator CP dan auth admin memakai bearer token server. Node dipin di frontend/.nvmrc dan versi dependensi di frontend/package-lock.json; dependensi Python ada di backend/requirements*.txt.
 
 ## Arsitektur
 
@@ -136,11 +137,11 @@ flowchart LR
   P -->|fixture| FIX[Recorded JSON fixtures]
 ```
 
-Storage pada diagram adalah batas logis, bukan pilihan DBMS atau bentuk penyimpanan. Adapter HTTP dan fixture berbagi DTO/port serta validasi runtime. Pada mode HTTP, backend adalah sumber kebenaran untuk domain, status, metrik dan rencana. Pada mode fixture, UI memakai hasil sintetis tercatat; tidak ada solver CP lokal. Render React Flow, formatting dan replay event tidak merupakan metode AI tambahan.
+Storage pada diagram diimplementasikan sebagai tabel PostgreSQL/SQLite di backend (katalog, run, event, build). Adapter HTTP dan fixture berbagi DTO/port serta validasi runtime. Pada mode HTTP, backend adalah sumber kebenaran untuk domain, status, metrik dan rencana. Pada mode fixture, UI memakai hasil sintetis tercatat; tidak ada solver CP lokal. Render React Flow, formatting dan replay event tidak merupakan metode AI tambahan.
 
 ## Struktur repository
 
-Usulan monorepo agar frontend dan backend dapat berkembang independen. Tree ini adalah target; folder backend belum ada dan dibuat oleh tim backend.
+Monorepo: frontend React/Vite di `frontend/` dan backend FastAPI di `backend/`.
 
 ```text
 smart-pc-builder/
@@ -192,7 +193,21 @@ smart-pc-builder/
 │   ├── package.json
 │   ├── package-lock.json
 │   └── vite.config.ts
-└── backend/                       # struktur ditentukan tim backend
+└── backend/
+    ├── app/
+    │   ├── main.py                # FastAPI app, CORS, request-id
+    │   ├── api.py                 # 8 rute /api/v1
+    │   ├── db.py                  # model SQLAlchemy & engine
+    │   ├── schemas.py             # validasi request Pydantic
+    │   ├── errors.py              # error envelope
+    │   ├── seed.py                # seed demo-1 dari fixture kanonik (test)
+    │   ├── seed_catalog.py        # seed katalog aktif 2026.1 non-demo
+    │   └── cp/                    # engine CP, rules C01–C13, plan, specs
+    ├── tests/                     # pytest (SQLite sementara)
+    ├── requirements.txt
+    ├── requirements-dev.txt
+    ├── .env.example
+    └── README.md
 ```
 
 Satu file fixture kanonik di frontend/src/mocks/mock-data.json; usulan path data/ pada dokumen lama diselaraskan saat scaffold, tanpa menduplikasi fixture. Nama file/folder implementasi mengikuti skema aktual selama batas tanggung jawab tetap terjaga. Jangan memenuhi tree dengan file kosong.
@@ -204,7 +219,7 @@ Satu file fixture kanonik di frontend/src/mocks/mock-data.json; usulan path data
 - Git.
 - Node.js 24.14.0 (frontend/.nvmrc) dan npm 11.9.0, yaitu versi yang dipakai saat scaffold diuji.
 - Editor, misalnya VS Code.
-- Untuk mode live: backend CP berjalan pada origin/port yang telah disepakati.
+- Untuk mode live: Python 3.11+ dan database Supabase PostgreSQL (atau PostgreSQL lain); panduan ada di [backend/README.md](backend/README.md).
 
 Periksa versi lokal:
 
@@ -255,15 +270,15 @@ Buka URL yang diberikan terminal Vite. Mode fixture wajib menunjukkan **MODE DEM
 
 ### Mode live: terhubung ke backend
 
-1. Jalankan backend dengan instruksi yang akan disediakan tim backend.
-2. Atur VITE_API_MODE=http.
-3. Gunakan VITE_API_BASE_URL=/api/v1 bila dev proxy/reverse proxy same-origin sudah diatur; atau gunakan URL absolut API yang sebenarnya (mis. placeholder https://<host-backend>/api/v1).
-4. Restart development server setelah mengubah env. Pastikan API dan CORS untuk origin frontend telah dikonfigurasi.
-5. Bandingkan hasil CP dengan fixture dan uji kontrak.
+1. Ikuti [backend/README.md](backend/README.md): siapkan `.env` dengan `DATABASE_URL` Supabase, install dependensi, seed katalog `2026.1` dengan `python -m app.seed_catalog`, lalu jalankan uvicorn di `http://127.0.0.1:8000`.
+2. Atur `VITE_API_MODE=http`.
+3. Isi `VITE_API_BASE_URL` dengan URL absolut API, misalnya `http://localhost:8000/api/v1` (tidak ada Vite proxy bawaan; gunakan reverse proxy same-origin bila ingin path relatif `/api/v1`).
+4. Restart development server setelah mengubah env. Pastikan origin frontend ada di `CORS_ORIGINS` backend.
+5. Bandingkan hasil CP dengan fixture dan uji kontrak. Frontend tidak mengirim header auth untuk endpoint pengguna; rute admin hanya dipanggil di luar UI publik.
 
 ```dotenv
 VITE_API_MODE=http
-VITE_API_BASE_URL=/api/v1
+VITE_API_BASE_URL=http://localhost:8000/api/v1
 VITE_API_TIMEOUT_MS=10000
 ```
 
@@ -335,7 +350,7 @@ Contoh request POST /api/v1/cp/runs:
 
 Hasil valid secara transport dapat berstatus PARTIAL, COMPLETE, CONFLICT, PLAN_CONFLICT atau DATA_INCOMPLETE dengan HTTP 200 sesuai kontrak. ERROR merupakan state transport/UI untuk kegagalan jaringan, validasi schema, HTTP error, dan sebagainya. Jangan menyamakan HTTP 200 dengan kompatibilitas. API error memakai envelope terstruktur, misalnya 422 untuk input tidak valid dan 404 bagi versi/run yang tidak ditemukan.
 
-Payload run lengkap, tipe, event replay, error, dan pagination dijelaskan dalam [api-contract.md](docs/api-contract.md). Kontrak v0.1.0 masih perlu persetujuan tim. Backend belum terkunci pada framework tertentu.
+Payload run lengkap, tipe, event replay, error, dan pagination dijelaskan dalam [api-contract.md](docs/api-contract.md). Kontrak v0.1.0 masih perlu persetujuan tim; implementasi backend mengikuti kontrak tersebut dengan FastAPI + Supabase PostgreSQL (`backend/README.md`).
 
 ## Demonstrasi
 
@@ -359,7 +374,7 @@ Ringkasan memakai run aktif, atau run tertentu lewat `/summary?runId=<id>` (misa
 
 Skenario tambahan mencakup CPU AM5 + motherboard AM4 (konflik C01), CPU AM4, CPU AM5 + PSU 650 W, serta budget 9 juta dengan CPU AM5 tanpa PSU. Injeksi DATA_INCOMPLETE dan PLAN_CONFLICT dipanggil oleh test harness, bukan otomatis oleh input normal.
 
-CP Visualizer menampilkan dua graph berbeda: variabel dan constraint CSP; operator dan link rencana CP. Dalam contoh COMPLETE, PrepareBoard dan PrepareCase independen. Trace replay mengikuti event yang tercatat; tidak mengklaim jumlah iterasi/durasi aktual atau membuat perubahan domain sendiri. DRR = (after_binding - remaining) / after_binding × 100%, tidak termasuk pengurangan pilihan eksplisit. Metrik engine harus diukur saat backend tersedia.
+CP Visualizer menampilkan dua graph berbeda: variabel dan constraint CSP; operator dan link rencana CP. Dalam contoh COMPLETE, PrepareBoard dan PrepareCase independen. Trace replay mengikuti event yang tercatat; tidak mengklaim jumlah iterasi/durasi aktual atau membuat perubahan domain sendiri. DRR = (after_binding - remaining) / after_binding × 100%, tidak termasuk pengurangan pilihan eksplisit. Backend mengukur `iterations` dan `duration_ms` aktual per run; angka itu tidak dipatok ke fixture.
 
 ## Pengujian
 
@@ -380,9 +395,11 @@ Acceptance minimum: komponen dan harga tervalidasi; nilai yang dieliminasi sesua
 
 CI GitHub Actions disarankan menjalankan npm ci, lint, typecheck, unit/component tests, build, dan E2E setelah test server tersedia. Benchmark p95 engine ≤ 1 detik merupakan target PRD, bukan klaim hasil uji. Waktu timeout UI 10 detik adalah kebijakan transport yang diusulkan dan berbeda dari benchmark engine.
 
-**Status uji:** file fixture telah diperiksa secara struktural dan konsistensi data/trace saat dibuat. Pengujian frontend mencakup routing, layout, komponen UI dasar, dan data layer (seluruh fixture terhadap schema, adapter fixture, adapter HTTP terhadap server lokal tiruan, penolakan respons usang), ditambah halaman F3: pencarian, filter, dan pagination katalog; validasi anggaran; pilih, ganti, hapus, dan reset komponen; fokus dan keyboard pada dialog; serta pesan error mode HTTP ketika backend tidak ada. Pengujian F4 mencakup kelima status run, error 404/422/500/503/timeout/respons rusak, alasan eliminasi dari log, label hasil sebelumnya, jawaban yang tiba terlambat, dan navigasi ke input penyebab konflik. DATA_INCOMPLETE dan PLAN_CONFLICT diuji dengan respons rekaman. Pengujian F5 mencakup proyeksi 11 rekaman log, penolakan log rusak atau terpotong, scope 13 constraint, 15 operator dan 75 link pada plan COMPLETE, PAD lewat keyboard, kontrol replay, run historis, jawaban terlambat, serta zoom, geser, dan sesuaikan tampilan. Pengujian F6 mencakup Ringkasan untuk kelima status run, penolakan COMPLETE yang buktinya tidak lengkap, nilai N/A, detail katalog yang gagal dimuat, run 404, run historis, dan jawaban terlambat. Backend CP asli belum diuji karena belum ada.
+**Status uji:** file fixture telah diperiksa secara struktural dan konsistensi data/trace saat dibuat. Pengujian frontend mencakup routing, layout, komponen UI dasar, dan data layer (seluruh fixture terhadap schema, adapter fixture, adapter HTTP terhadap server lokal tiruan, penolakan respons usang), ditambah halaman F3: pencarian, filter, dan pagination katalog; validasi anggaran; pilih, ganti, hapus, dan reset komponen; fokus dan keyboard pada dialog; serta pesan error mode HTTP ketika backend tidak ada. Pengujian F4 mencakup kelima status run, error 404/422/500/503/timeout/respons rusak, alasan eliminasi dari log, label hasil sebelumnya, jawaban yang tiba terlambat, dan navigasi ke input penyebab konflik. DATA_INCOMPLETE dan PLAN_CONFLICT diuji dengan respons rekaman. Pengujian F5 mencakup proyeksi 11 rekaman log, penolakan log rusak atau terpotong, scope 13 constraint, 15 operator dan 75 link pada plan COMPLETE, PAD lewat keyboard, kontrol replay, run historis, jawaban terlambat, serta zoom, geser, dan sesuaikan tampilan. Pengujian F6 mencakup Ringkasan untuk kelima status run, penolakan COMPLETE yang buktinya tidak lengkap, nilai N/A, detail katalog yang gagal dimuat, run 404, run historis, dan jawaban terlambat.
 
-Hasil terakhir (1 Januari 2027, Node 24.14.0, Windows): typecheck, lint, format:check, dan build lulus; Vitest 276 tes lulus; Playwright 73 lulus dan 1 dilewati (menu mobile pada ukuran desktop). Audit axe-core pada 12 kondisi Ringkasan (F6) dan 18 kondisi Visualizer (F5) di 1280 px dan 390 px tidak menemukan pelanggaran; kontras teks di dalam graph tidak dapat dinilai otomatis.
+Backend diuji dengan pytest (SQLite sementara + fixture kanonik): 35 tes lulus untuk aturan C01–C13, propagasi/konflik/status, trace replay, plan graph 15 node/75 edge, seluruh rute `/api/v1`, validasi input, auth admin, impor atomik, dan pagination. Koneksi Supabase live dan E2E frontend terhadap backend live belum dijalankan.
+
+Hasil terakhir frontend (1 Januari 2027, Node 24.14.0, Windows): typecheck, lint, format:check, dan build lulus; Vitest 276 tes lulus; Playwright 73 lulus dan 1 dilewati (menu mobile pada ukuran desktop). Audit axe-core pada 12 kondisi Ringkasan (F6) dan 18 kondisi Visualizer (F5) di 1280 px dan 390 px tidak menemukan pelanggaran; kontras teks di dalam graph tidak dapat dinilai otomatis.
 
 ### Ukuran bundle
 
@@ -418,8 +435,9 @@ BuilderPage dan VisualizerPage mengecil karena sebagian kodenya pindah ke berkas
 - [x] Panel hasil Builder lengkap: alasan eliminasi, hasil C01–C13, dan rincian konflik (diuji dengan fixture dan backend tiruan).
 - [x] CP Visualizer dan trace replay (diuji dengan fixture dan backend tiruan).
 - [x] Ringkasan (diuji dengan fixture dan backend tiruan).
-- [ ] Implementasi CP Engine dan REST API oleh tim backend.
-- [ ] Integrasi live dan pengujian terhadap materi/PRD.
+- [x] Implementasi CP Engine dan REST API FastAPI + Supabase PostgreSQL (diuji dengan SQLite + fixture; koneksi Supabase live belum diuji).
+- [ ] Integrasi live frontend–backend, uji kontrak end-to-end, dan verifikasi koneksi Supabase.
+- [ ] Pengujian terhadap materi/PRD dan benchmark p95 engine pada backend live.
 - [ ] QA responsive/accessibility, dokumentasi eksekusi, demo/deployment.
 - [ ] Fitur Should jika waktu dan scope mengizinkan.
 
@@ -446,7 +464,7 @@ Pedoman coding agent dan kontribusi teknis: [AGENTS.md](AGENTS.md).
 - Tidak ada harga real-time, transaksi, atau rekomendasi pembelian. Katalog fixture berisi data sintetis dan gambar null; gunakan placeholder/asset lokal berizin.
 - Simpan pemilihan pengguna; kandidat hasil inferensi tetap bukan pilihan eksplisit. Jangan mengisi slot otomatis seolah pengguna memilihnya.
 - Mode demo hanya input tercatat, bukan implementasi AI. Untuk evaluasi akademik, jalankan engine backend asli dan tampilkan bukti pengujian.
-- Backend, autentikasi, DBMS, URL hosting, versi dependensi dan lisensi repository belum ditetapkan. Jangan menyatakan lisensi open source tanpa persetujuan pemilik proyek.
+- Stack backend yang dipilih: FastAPI + Supabase PostgreSQL. Yang belum ditetapkan: URL hosting, auth pengguna/build untuk publik, retensi trace, rate limit, versi dependensi final, dan lisensi repository. Jangan menyatakan lisensi open source tanpa persetujuan pemilik proyek.
 - Materi dosen dan file kuliah bukan untuk dipublikasikan otomatis; hanya sertakan dokumen yang kelompok berhak bagikan. Hindari data pribadi yang tidak diperlukan.
 
 ## Dokumentasi
@@ -458,6 +476,7 @@ Pedoman coding agent dan kontribusi teknis: [AGENTS.md](AGENTS.md).
 | [frontend-spec.md](docs/frontend-spec.md) | Arsitektur React, state, route, UI, testing |
 | [api-contract.md](docs/api-contract.md) | Rute REST, DTO, error, constraint, log/plan |
 | [mock-data.json](frontend/src/mocks/mock-data.json) | Dataset sintetis dan recorded expected responses |
+| [backend/README.md](backend/README.md) | Setup FastAPI + Supabase, seed katalog, endpoint, test backend |
 | [AGENTS.md](AGENTS.md) | Batasan, workflow, konvensi, dan definition of done |
 
 Rujukan akademik internal: materi cp algorithm.pdf dan RPS IFB-305 Kecerdasan Buatan; catat sitasi/izin sesuai ketentuan mata kuliah. Nama anggota dan URL repository dapat ditambahkan setelah dikonfirmasi oleh kelompok.

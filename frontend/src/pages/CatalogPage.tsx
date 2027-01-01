@@ -23,7 +23,7 @@ export function CatalogPage() {
     <div className="grid gap-8">
       <PageHeader
         title="Katalog komponen"
-        description="Spesifikasi dan harga komponen dari snapshot katalog, bukan harga pasar terkini."
+        description="Spesifikasi dan harga komponen diambil langsung dari katalog database."
         actions={<ButtonLink to="/builder">Ke Rakit PC</ButtonLink>}
       />
       <CatalogGate>{(catalog) => <Catalog catalog={catalog} />}</CatalogGate>
