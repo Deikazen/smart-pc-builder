@@ -4,8 +4,8 @@ Panduan coding agent dan kontributor untuk seluruh repository. Ikuti juga instru
 
 ## Status dan sumber kebenaran
 
-- Frontend React + TypeScript + Vite (SPA) ada di `frontend/`; halaman Home, Katalog, Builder, Visualizer + replay, dan Summary beserta tesnya tersedia dalam mode fixture. `backend/` belum ada; jangan klaim CP Engine, mode live, atau deployment berjalan tanpa bukti.
-- Backend, database, autentikasi, dan hosting belum dipilih tim. Contoh FastAPI/SQLite di PRD/frontend-spec adalah proposal historis; jangan scaffold stack backend tanpa persetujuan.
+- Frontend React + TypeScript + Vite (SPA) ada di `frontend/`; halaman Home, Katalog, Builder, Visualizer + replay, dan Summary beserta tesnya tersedia dalam mode fixture.
+- Backend FastAPI + SQLAlchemy 2 + Supabase PostgreSQL ada di `backend/`; CP Engine C01–C13, trace, plan graph, dan 8 rute `/api/v1` sudah diimplementasikan dan diuji dengan SQLite sementara + fixture. Koneksi Supabase live, E2E frontend–backend live, benchmark p95, dan deployment belum diverifikasi; jangan klaim sudah berjalan.
 - Baca sesuai perubahan, urut otoritas: `docs/prd/PRD_Smart_PC_Builder_IFB305.md` (kebutuhan, C01–C13, CP/plan, batas metode) → `docs/design.md` (light mode mengatasi usulan dark di PRD) → `docs/frontend-spec.md` → `docs/api-contract.md` (wire DTO/endpoint/error; v0.1.0 perlu persetujuan) → `frontend/src/mocks/mock-data.json` (fixture kanonik, data sintetis bukan fakta pasar).
 - Perubahan produk, semantic constraint, metode AI, schema breaking, atau arsitektur lintas tim: minta persetujuan; jangan menebak atau mengubah kontrak agar implementasi mudah.
 
@@ -16,6 +16,15 @@ Panduan coding agent dan kontributor untuk seluruh repository. Ikuti juga instru
 - Vitest memakai dua project: `data` (environment node, `tests/{unit,integration}/**/*.test.ts`) dan `ui` (jsdom, `tests/components/**/*.test.tsx`, setup `tests/components/setup.ts`, timeout 20 dtk). File di luar pola nama/ekstensi itu tidak dijalankan. Pilih project: `npm run test -- --project data`; satu file: `npm run test -- --project ui tests/components/builder.test.tsx`.
 - E2E: `npx playwright install chromium` sekali, `npm run build` lebih dulu, lalu `npm run test:e2e`. Playwright menyajikan `dist` mode HTTP di :4173 dan membangun sendiri bundle fixture ke `node_modules/.tmp/e2e-fixture` (:4174). Jangan menjalankan preview/build lain bersamaan (Vite menolak preview ganda); pastikan `.env.local` tidak membuat `dist` E2E menjadi mode fixture. Project: `desktop-1280` dan `mobile-390`; satu tes: `npx playwright test tests/e2e/shell.spec.ts --project=desktop-1280`.
 - Env: `VITE_API_MODE` default `http`; `fixture` harus eksplisit dan UI wajib menampilkan **MODE DEMO / DATA SINTETIS**. `createApiClient` memvalidasi `VITE_API_*` sekali saat modul dimuat. `.env.local` di-ignore; `.env.example` hanya placeholder publik. Kegagalan HTTP tidak pernah fallback diam-diam ke fixture.
+
+## Perintah backend (jalankan dari `backend/`)
+
+- Python 3.11+ (diuji 3.13), virtualenv `.venv`, dependensi di `requirements.txt` / `requirements-dev.txt` (rentang versi); jangan commit `.venv` atau `.env`.
+- Env wajib `DATABASE_URL` (Supabase PostgreSQL `postgresql+psycopg://...`; SQLite hanya test/lokal), `ADMIN_TOKEN` opsional (kosong = impor admin ditolak), `CORS_ORIGINS`, `MAX_BODY_BYTES`, `DEFAULT_CATALOG_VERSION`. `.env.example` hanya placeholder.
+- Seed katalog aktif non-demo (`2026.1`, `synthetic=false`): `.venv/Scripts/python.exe -m app.seed_catalog`; seed katalog fixture/demo `demo-1` untuk test: `.venv/Scripts/python.exe -m app.seed` (keduanya idempoten, tidak menduplikasi `mock-data.json`).
+- Server: `.venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8000`.
+- Test: `.venv/Scripts/python.exe -m pytest -q` (SQLite sementara, fixture kanonik; status terakhir 36 passed).
+- Docs setup/endpoint/batasan: `backend/README.md`. Admin memakai `Authorization: Bearer <ADMIN_TOKEN>`; token tidak boleh ada di source/fixture/frontend.
 
 ## Arsitektur frontend
 
@@ -52,7 +61,7 @@ Panduan coding agent dan kontributor untuk seluruh repository. Ikuti juga instru
 - Ikuti `design.md` light mode: background `#F7F8FA`, surface `#FFFFFF`, primary `#F7CD19`, on-primary `#17212C`, link `#1D4ED8`, text `#18212B`. Gunakan token/semantic state, jangan menyalin warna per komponen. UI Indonesia; tampilan rupiah dengan `Intl.NumberFormat("id-ID")`, state tetap integer.
 - Bukan toko online: tanpa promo, rating, checkout, wishlist, atau testimoni; jangan menyalin UI/brand retail. Gambar hanya aset lokal berizin atau placeholder kategori; `image_url: null` bukan alasan mengambil aset berlisensi.
 - Acceptance desktop 1280 px dan mobile 390 px. Semua kontrol punya label, fokus terlihat, keyboard, kontras, status bukan warna saja, serta state loading/empty/error/disabled. Tanpa chart performa palsu.
-- Backend (bila nanti dibuat): satu-satunya evaluator CP; validasi tipe, referensi katalog, data penting, `rules_version`, dan izin resource. Snapshot katalog immutable (import tidak menimpa versi lama); simpan input, status, trace, plan secara konsisten; query parameterized; admin butuh auth server (ID opaque bukan kontrol akses); batas payload/rate, retensi, HTTPS, CORS origin.
+- Backend: satu-satunya evaluator CP; validasi tipe, referensi katalog, data penting, `rules_version`, dan izin resource. Snapshot katalog immutable (import tidak menimpa versi lama); simpan input, status, trace, plan secara konsisten; query parameterized; admin butuh auth server (ID opaque bukan kontrol akses); batas payload/rate, retensi, HTTPS, CORS origin. Yang belum ada: migrasi Alembic, rate limit, auth pengguna/build untuk publik, retensi otomatis, dan pembatasan ukuran body untuk request tanpa `Content-Length`.
 - Jangan menaruh token/password/credential/data personal di source, fixture, `VITE_*`, atau log. Hindari `innerHTML`/`eval` dari data API; validasi URL dari API sebelum fetch. Jangan mempublikasikan materi dosen/aset tanpa izin, mengganti lisensi, membuka repo, deploy, mengubah izin, atau menghapus data tanpa persetujuan.
 
 ## Workflow dan verifikasi
@@ -60,6 +69,6 @@ Panduan coding agent dan kontributor untuk seluruh repository. Ikuti juga instru
 - Cek konteks dan perubahan yang sudah ada; jangan revert, `reset --hard`, force-push, atau menghapus kerja orang lain. Perubahan minimal, tanpa refactor tak terkait.
 - Perubahan lintas DTO/constraint wajib menyertakan update schema, fixture, test, dan docs; perubahan breaking dikoordinasikan kedua tim dan bila perlu versi baru.
 - Jalankan checks relevan dan catat hasil faktual. Jangan menutupi kegagalan, mematikan lint/typecheck, atau menghapus assertion. Jangan commit/push/merge/deploy/publish otomatis; jika diminta commit, sertakan hanya perubahan terkait tanpa `node_modules`, `dist`, cache, `.env.local`, credential, atau artifact besar. Prefix commit `feat/fix/docs/test/refactor/chore`; usulan branch `feat/frontend-builder`, `feat/cp-engine`, `fix/trace-replay`, `docs/api-contract`.
-- Test minimum: schema/adapter dan error, fixture matching, CSP sample (P2 budget 10 juta: 13→12→9 dan 25%; P2+U1: COMPLETE, 9,6 juta, 27,27%, 294 W; budget 9 juta: CONFLICT C13), user binding, COMPLETE guard, race/timeout/no silent fallback, replay visualizer, serta route/UI/a11y di 1280 dan 390 px. Target p95 engine ≤ 1 detik diukur dengan backend asli, bukan delay fixture.
+- Test minimum: schema/adapter dan error, fixture matching, CSP sample (P2 budget 10 juta: 13→12→9 dan 25%; P2+U1: COMPLETE, 9,6 juta, 27,27%, 294 W; budget 9 juta: CONFLICT C13), user binding, COMPLETE guard, race/timeout/no silent fallback, replay visualizer, route/UI/a11y di 1280 dan 390 px, serta test backend C01–C13/engine/plan/API/import atomik. Target p95 engine ≤ 1 detik diukur dengan backend asli, bukan delay fixture; angka p95 belum diukur.
 - Handoff berisi file yang diubah, alasan, perintah/test yang benar-benar dijalankan beserta hasilnya, asumsi/keputusan, dan batasan yang tersisa. Jangan menyatakan selesai jika blocker masih ada.
-- Belum ditetapkan: framework/language/DB/folder backend, final wire DTO/`rules_version`/retensi trace, hosting/port, auth admin, scope fitur Should, anggota/repo URL, lisensi, dan izin aset. Versi Node dan dependency frontend sudah dipin di `frontend/`.
+- Sudah ditetapkan: React/Vite di `frontend/`, FastAPI + Supabase PostgreSQL di `backend/`, `rules_version` `cp-rules-1`, auth admin bearer token. Belum ditetapkan: finalisasi persetujuan wire DTO v0.1.0, retensi trace, hosting/port, auth pengguna/build publik, rate limit, scope fitur Should, anggota/repo URL, lisensi, dan izin aset. Versi Node dan dependency frontend dipin di `frontend/`; dependency Python dipin dengan rentang di `backend/requirements*.txt`.

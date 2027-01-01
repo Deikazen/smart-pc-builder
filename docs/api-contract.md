@@ -3,12 +3,12 @@
 **IFB305 Kecerdasan Buatan · Teknik Informatika · Itenas**  
 **Versi:** 0.1.0 — usulan kontrak untuk review tim frontend dan backend  
 **Frontend:** React.js + TypeScript + Vite (SPA)  
-**Backend:** belum ditentukan; kontrak ini tidak mengunci bahasa, framework, database, atau penyedia hosting.  
+**Backend:** implementasi referensi di `backend/` memakai FastAPI + Supabase PostgreSQL; kontrak tetap tidak mengunci bahasa, framework, database, atau penyedia hosting.  
 **Referensi internal:** PRD_Smart_PC_Builder_IFB305.docx (§6, §9), design.md, frontend-spec.md (§5, §7–10), materi CP dan RPS IFB305.
 
 ## 1. Tujuan dan batas tanggung jawab
 
-REST API dengan JSON menjadi batas integrasi antartim. Frontend bisa dikerjakan memakai fixture sambil backend memilih stack. Semua nama field dan contoh di bawah merupakan proposal teknis hingga disetujui kedua tim; delapan rute mengikuti PRD.
+REST API dengan JSON menjadi batas integrasi antartim. Frontend bisa dikerjakan memakai fixture; backend FastAPI + Supabase PostgreSQL di `backend/` mengimplementasikan kontrak ini. Semua nama field dan contoh di bawah tetap proposal teknis hingga disetujui kedua tim; delapan rute mengikuti PRD.
 
 - React bertugas menampilkan katalog, mengirim pilihan pengguna dan anggaran, menampilkan domain, status, metrik serta jejak CP dan rencana.
 - Backend menjadi satu-satunya sumber kebenaran untuk Constraint Posting (CP, sesuai terminologi materi kuliah) termasuk constraint propagation, pemeriksaan constraint, konflik dan pembentukan/validasi rencana sesuai PRD.
@@ -629,7 +629,7 @@ Nama 1–100 karakter sesudah trim; run harus ada dan dapat diakses oleh pemilik
 
 ## 13. POST /admin/catalog/import (Should)
 
-Admin-protected, bukan fitur pengguna umum. JSON snapshot utuh; bukan file upload multipart dalam proposal ini. Backend memvalidasi sebelum commit atomik; versi existing tidak dapat ditimpa. Metode autentikasi admin belum diputuskan; token jika dipilih tidak boleh ada di kode atau VITE_*.
+Admin-protected, bukan fitur pengguna umum. JSON snapshot utuh; bukan file upload multipart dalam proposal ini. Backend memvalidasi sebelum commit atomik; versi existing tidak dapat ditimpa. Implementasi memakai header `Authorization: Bearer <ADMIN_TOKEN>` dengan token dari env server; token tidak boleh ada di kode atau VITE_*. Tanpa header/format salah → 401 `UNAUTHENTICATED`; token salah atau `ADMIN_TOKEN` tidak diset → 403 `FORBIDDEN`.
 
 ```ts
 export interface ImportCatalogRequest {
@@ -646,7 +646,7 @@ export interface ImportCatalogResponse {
 }
 ```
 
-Request memuat seluruh record katalog sesuai §5.1. Validasi: version unik, SKU unik per snapshot, kategori sah, cakupan 8 kategori untuk versi yang digunakan builder, atribut wajib, angka/satuan valid, referensi dukungan CPU konsisten, flag synthetic konsisten. Batas payload/ukuran dataset disepakati tim. Semua gagal → tidak ada perubahan parsial. Publikasikan versi baru hanya setelah validasi; default_version mengikuti kebijakan backend yang disetujui.
+Request memuat seluruh record katalog sesuai §5.1. Validasi: version unik, SKU unik per snapshot, kategori sah, cakupan 8 kategori untuk versi yang digunakan builder, atribut wajib, angka/satuan valid, referensi dukungan CPU konsisten, flag synthetic konsisten, serta URL `source_url`/`image_url` aman (`http`/`https`, atau path lokal `/...` untuk `image_url`). Implementasi membatasi body request default 5.000.000 byte (`MAX_BODY_BYTES`). Semua gagal → tidak ada perubahan parsial. Publikasikan versi baru hanya setelah validasi; `default_version` memakai `DEFAULT_CATALOG_VERSION` bila ada, jika tidak versi tertua yang tersedia.
 
 - 201: versi baru berhasil disimpan.
 - 409: version sudah ada.
@@ -699,11 +699,11 @@ VITE_API_BASE_URL=/api/v1
 VITE_API_TIMEOUT_MS=10000
 ```
 
-- Saat backend belum tersedia: VITE_API_MODE=fixture, tampilkan label MODE DEMO / DATA SINTETIS. Fixture hanya mendukung input yang tercatat, input lain menampilkan skenario belum tersedia.
-- Dev: Vite proxy /api/v1 ke origin backend yang disepakati, tanpa asumsi FastAPI/Express/Laravel.
+- Mode demo/fixture: `VITE_API_MODE=fixture`, tampilkan label MODE DEMO / DATA SINTETIS. Fixture hanya mendukung input yang tercatat, input lain menampilkan skenario belum tersedia.
+- Dev live: backend lokal berjalan di `http://localhost:8000/api/v1`; tidak ada Vite proxy bawaan di repo, jadi `VITE_API_BASE_URL` diisi URL absolut tersebut atau reverse proxy same-origin disiapkan terpisah. `CORS_ORIGINS` backend default mencakup origin Vite `http://localhost:5173`.
 - Deploy frontend terpisah: VITE_API_BASE_URL dapat berupa URL absolut HTTPS berakhiran /api/v1; backend mengizinkan origin frontend lewat CORS. Base dapat relatif bila reverse proxy same-origin tersedia.
 - Repository GitHub menyimpan kode, dokumentasi dan .env.example; GitHub repository bukan server backend. Jika memakai GitHub Pages (opsional), host API di tempat lain, atur base Vite dan strategi routing SPA, CORS origin yang tepat. Backend tidak dapat dijalankan oleh hosting statis.
-- Variabel VITE_* dapat dibaca publik; jangan menyimpan credential. Setup autentikasi, deployment, dan URL production ditetapkan bersama backend.
+- Variabel VITE_* dapat dibaca publik; jangan menyimpan credential. Deployment dan URL production ditetapkan bersama backend.
 
 ### 15.2 Service interface
 
@@ -764,7 +764,7 @@ docs/api-contract.md
 - Render pesan dan predicate sebagai teks, hindari dangerouslySetInnerHTML. Jangan memuat gambar/sumber URL dengan skema berbahaya.
 - Batasi page/limit dan payload; rate limit/timeout server sesuai kebutuhan. Log hanya informasi yang diperlukan.
 - Target PRD p95 engine ≤ 1 detik pada ukuran dataset uji yang disepakati; ukur sungguhan, bukan asumsi. Timeout UI usulan 10 detik, bukan SLA dan bukan angka benchmark.
-- Run dan event atomik secara logis: API tidak mengembalikan run sukses dengan trace setengah tersimpan. Penyimpanan fisik/retensi TBD.
+- Run dan event atomik secara logis: API tidak mengembalikan run sukses dengan trace setengah tersimpan. Implementasi menyimpan katalog, run (hasil JSON immutable), event, dan build sebagai tabel PostgreSQL; kebijakan retensi masih TBD.
 - Validasi intersection domain dan extensional data terjadi di engine; adapter hanya memeriksa kontrak, bukan menyelesaikan CSP.
 
 ## 17. Matriks pengujian kontrak dan acceptance
@@ -792,7 +792,7 @@ docs/api-contract.md
 | API-19 | Save dan restore (Should) | 201/200, referensi ke snapshot immutable |
 | API-20 | Admin tanpa izin/versi duplikat (Should) | 401/403 atau 409; katalog lama tidak berubah |
 
-Unit test schema dan adapter; integration test HTTP terhadap backend aktual; component test status UI; E2E skenario demo dan live terpisah. Fixture adalah data uji sintetis, bukan hasil pengujian yang telah dijalankan. Tes performa dan penilaian akurasi CP dilaksanakan setelah engine tersedia.
+Unit test schema dan adapter; integration test HTTP terhadap backend aktual; component test status UI; E2E skenario demo dan live terpisah. Fixture adalah data uji sintetis, bukan hasil pengujian yang telah dijalankan. Backend sudah memiliki pytest terhadap engine, plan, dan seluruh rute dengan SQLite sementara + fixture (35 tes lulus); integration/E2E frontend terhadap backend live, koneksi Supabase live, tes performa p95, dan penilaian akurasi CP pada dataset nyata belum dijalankan.
 
 ## 18. Kesepakatan sebelum implementasi
 
@@ -801,12 +801,12 @@ Unit test schema dan adapter; integration test HTTP terhadap backend aktual; com
 | React.js + TypeScript + Vite | Dipilih untuk frontend dan cocok dengan SPA |
 | Algoritma AI | CP saja, sesuai PRD/materi IFB305 |
 | Rute dan kategori | Mengikuti PRD |
-| Bahasa/framework/database backend | TBD — keputusan tim backend |
-| Schema atribut teknis, rule state, status DATA_INCOMPLETE, plan/trace | Proposal; perlu review backend |
-| Waktu dan penyimpanan run, autentikasi/akses admin, origin, port | TBD bersama tim |
-| Fixture/mock-data.json | Deliverable terpisah; belum dibuat |
+| Bahasa/framework/database backend | Dipilih: FastAPI + SQLAlchemy 2 + Supabase PostgreSQL (`backend/`) |
+| Schema atribut teknis, rule state, status DATA_INCOMPLETE, plan/trace | Diimplementasikan mengikuti proposal ini; tetap perlu review/ persetujuan kedua tim |
+| Waktu dan penyimpanan run, autentikasi/akses admin, origin, port | Run/event/build disimpan di DB; admin memakai bearer token `ADMIN_TOKEN`; port dev backend 8000; retensi & auth pengguna publik TBD |
+| Fixture/mock-data.json | Tersedia di `frontend/src/mocks/mock-data.json` (data sintetis) |
 | Hosting | GitHub untuk repository; layanan deployment belum ditetapkan |
-| OpenAPI | Setelah schema disepakati, buat openapi.yaml dan gunakan sebagai rujukan mesin bila diperlukan |
+| OpenAPI | Belum dibuat; FastAPI menyediakan `/docs` runtime, `openapi.yaml` statis dapat dibuat setelah schema disepakati |
 
 Urutan kerja:
 1. Bagikan dokumen ini ke tim backend, sepakati tipe, constraint registry, error, dan trace sebelum coding.
@@ -817,4 +817,4 @@ Urutan kerja:
 
 Perubahan kontrak harus dicatat pada pull request dan diperiksa kedua tim; jangan diam-diam mengubah field wire atau menyamakan framework frontend dengan backend.
 
-**Riwayat:** v0.1.0 — draft awal, React.js SPA, backend-agnostic; belum disahkan atau diuji terhadap server.
+**Riwayat:** v0.1.0 — draft awal, React.js SPA, backend-agnostic. Implementasi referensi FastAPI + Supabase PostgreSQL ditambahkan di `backend/` dan diuji dengan SQLite sementara + fixture; kontrak belum disahkan kedua tim dan belum diuji terhadap server Supabase live.
